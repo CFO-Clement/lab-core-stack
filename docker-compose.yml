@@ -1,0 +1,1033 @@
+version: '3.8'
+
+networks:
+  traefik:
+    driver: overlay
+    attachable: true
+  monitoring:
+    driver: overlay
+    attachable: true
+  security:
+    driver: overlay
+    attachable: true
+  app-network:
+    driver: overlay
+    attachable: true
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  loki_data:
+  registry_data:
+  portainer_data:
+  vault_data:
+  vault_logs:
+  authelia_data:
+  postgres_data:
+  redis_data:
+  uptime_kuma_data:
+  ntfy_data:
+  n8n_data:
+  traefik_certs:
+  woodpecker_data:
+  woodpecker_agent_config:
+  huly_elastic_data:
+  huly_minio_data:
+  huly_cr_data:
+  huly_cr_certs:
+  huly_redpanda_data:
+  mailhog_data:
+
+services:
+  # =============================================================================
+  # PHASE 1: Infrastructure Base
+  # =============================================================================
+  traefik:
+    image: traefik:v3.0
+    command:
+      - --api.dashboard=true
+      - --api.insecure=true
+      - --providers.swarm=true
+      - --providers.swarm.network=lab-core_traefik
+      - --providers.swarm.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.web.http.redirections.entrypoint.permanent=true
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}
+      - --certificatesresolvers.letsencrypt.acme.storage=/certificates/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+      - --log.level=INFO
+      - --log.format=json
+      - --accesslog=true
+      - --accesslog.format=json
+      - --accesslog.filters.statuscodes=200,300-302,400-599
+      - --metrics.prometheus=true
+      - --ping=true
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik_certs:/certificates
+      - ./configs/traefik/users:/etc/traefik/users:ro   # <-- volume local pour htpasswd
+    networks:
+      - traefik
+    deploy:
+      mode: global
+      placement:
+        constraints:
+          - node.role == manager
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.traefik.rule=Host(`traefik.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.traefik.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.traefik.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.traefik-internal.rule=Host(`traefik.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.traefik-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.traefik-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.traefik-internal.priority=100"
+        - "traefik.http.services.traefik.loadbalancer.server.port=8080"
+        - "traefik.http.middlewares.traefik-auth.basicauth.usersfile=/etc/traefik/users"
+        - "traefik.http.middlewares.internal-only.ipwhitelist.sourcerange=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+        - "traefik.http.middlewares.secure-headers.headers.forcestsheader=true"
+        - "traefik.http.middlewares.secure-headers.headers.sslredirect=true"
+        - "traefik.http.middlewares.secure-headers.headers.stspreload=true"
+        - "traefik.http.middlewares.secure-headers.headers.stsseconds=31536000"
+        - "traefik.http.middlewares.secure-headers.headers.contenttypenosniff=true"
+        - "traefik.http.middlewares.secure-headers.headers.browserxssfilter=true"
+        - "traefik.http.middlewares.secure-headers.headers.referrerpolicy=strict-origin-when-cross-origin"
+        - "traefik.http.middlewares.secure-headers.headers.framedeny=true"
+        - "logging=promtail"
+        - "prometheus.scrape=true"
+        - "prometheus.port=8080"
+        - "prometheus.path=/metrics"
+
+  # =============================================================================
+  # PHASE 2: Monitoring Foundation
+  # =============================================================================
+
+  prometheus:
+    image: prom/prometheus:latest
+    user: "0:0"
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--storage.tsdb.retention.time=${PROMETHEUS_RETENTION}'
+      - '--web.enable-lifecycle'
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./configs/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - monitoring
+      - traefik
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      resources:
+        limits:
+          memory: ${PROMETHEUS_MEMORY}
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.prometheus.rule=Host(`prometheus.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.prometheus.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.prometheus.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.prometheus-internal.rule=Host(`prometheus.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.prometheus-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.prometheus-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.prometheus-internal.priority=100"
+        - "traefik.http.services.prometheus.loadbalancer.server.port=9090"
+        - "prometheus.scrape=true"
+        - "prometheus.port=9090"
+        - "prometheus.path=/metrics"
+        - "logging=promtail"
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=test123
+      - GF_SECURITY_SECRET_KEY=${GRAFANA_SECRET_KEY}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel,grafana-worldmap-panel
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./configs/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./configs/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+    networks:
+      - monitoring
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      resources:
+        limits:
+          memory: ${GRAFANA_MEMORY}
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.grafana.rule=Host(`grafana.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.grafana.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.grafana.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.grafana-internal.rule=Host(`grafana.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.grafana-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.grafana-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.grafana-internal.priority=100"
+        - "traefik.http.services.grafana.loadbalancer.server.port=3000"
+        - "prometheus.scrape=true"
+        - "prometheus.port=3000"
+        - "prometheus.path=/metrics"
+        - "logging=promtail"
+
+  loki:
+    image: grafana/loki:latest
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./configs/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    networks:
+      - monitoring
+    ports:
+      - "3100:3100"
+    deploy:
+      mode: replicated
+      replicas: 1
+      resources:
+        limits:
+          memory: ${LOKI_MEMORY}
+      labels:
+        - "prometheus.scrape=true"
+        - "prometheus.port=3100"
+        - "prometheus.path=/metrics"
+        - "logging=promtail"
+
+  # =============================================================================
+  # PHASE 3: Collection Agents
+  # =============================================================================
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    command:
+      - '--path.rootfs=/host'
+    volumes:
+      - '/:/host:ro,rslave'
+    networks:
+      - monitoring
+    deploy:
+      mode: global
+      resources:
+        limits:
+          memory: 128M
+      labels:
+        - "prometheus.scrape=true"
+        - "prometheus.port=9100"
+        - "prometheus.path=/metrics"
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:latest
+    volumes:
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - monitoring
+    deploy:
+      mode: global
+      resources:
+        limits:
+          memory: 256M
+      labels:
+        - "prometheus.scrape=true"
+        - "prometheus.port=8080"
+        - "prometheus.path=/metrics"
+
+  promtail:
+    image: grafana/promtail:latest
+    user: "0:0"
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./configs/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
+      - /var/log:/var/log:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - monitoring
+    deploy:
+      mode: global
+      labels:
+        - "logging=promtail"
+
+  # =============================================================================
+  # PHASE 4: Application Services
+  # =============================================================================
+
+  registry:
+    image: registry:2
+    environment:
+      - REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY=/var/lib/registry
+    volumes:
+      - registry_data:/var/lib/registry
+    networks:
+      - app-network
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.registry.rule=Host(`registry.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.registry.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.registry.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.registry-internal.rule=Host(`registry.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.registry-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.registry-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.registry-internal.priority=100"
+        - "traefik.http.services.registry.loadbalancer.server.port=5000"
+        - "prometheus.scrape=true"
+        - "prometheus.port=5000"
+        - "prometheus.path=/metrics"
+        - "logging=promtail"
+
+  registry-ui:
+    image: joxit/docker-registry-ui:latest
+    environment:
+      - SINGLE_REGISTRY=true
+      - REGISTRY_TITLE=Lab-Core Private Registry
+      - NGINX_PROXY_PASS_URL=http://registry:5000
+      - DELETE_IMAGES=true
+      - SHOW_CONTENT_DIGEST=true
+      - SHOW_CATALOG_NB_TAGS=true
+      - CATALOG_ELEMENTS_LIMIT=1000
+    networks:
+      - app-network
+      - traefik
+    depends_on:
+      - registry
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.registry-ui.rule=Host(`registry-ui.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.registry-ui.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.registry-ui.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.registry-ui-internal.rule=Host(`registry-ui.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.registry-ui-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.registry-ui-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.registry-ui-internal.priority=100"
+        - "traefik.http.services.registry-ui.loadbalancer.server.port=80"
+        - "logging=promtail"
+
+  portainer:
+    image: portainer/portainer-ee:latest
+    command: -H tcp://tasks.portainer_agent:9001 --tlsskipverify
+    volumes:
+      - portainer_data:/data
+    networks:
+      - traefik
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.portainer.rule=Host(`portainer.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.portainer.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.portainer.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.portainer-internal.rule=Host(`portainer.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.portainer-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.portainer-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.portainer-internal.priority=100"
+        - "traefik.http.services.portainer.loadbalancer.server.port=9000"
+        - "logging=promtail"
+
+  portainer_agent:
+    image: portainer/agent:latest
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/volumes:/var/lib/docker/volumes
+    networks:
+      - app-network
+    deploy:
+      mode: global
+      placement:
+        constraints:
+          - node.platform.os == linux
+
+  it-tools:
+    image: corentinth/it-tools:latest
+    networks:
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.it-tools.rule=Host(`tools.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.it-tools.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.it-tools.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.it-tools-internal.rule=Host(`tools.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.it-tools-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.it-tools-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.it-tools-internal.priority=100"
+        - "traefik.http.services.it-tools.loadbalancer.server.port=80"
+        - "logging=promtail"
+
+  # =============================================================================
+  # PHASE 5: Advanced Monitoring
+  # =============================================================================
+
+  alertmanager:
+    image: prom/alertmanager:latest
+    command:
+      - '--config.file=/etc/alertmanager/config.yml'
+      - '--storage.path=/alertmanager'
+      - '--web.external-url=https://alertmanager.${CORE_SUBDOMAIN}.${DOMAIN}'
+    volumes:
+      - ./configs/alertmanager/alertmanager.yml:/etc/alertmanager/config.yml:ro
+    networks:
+      - monitoring
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.alertmanager.rule=Host(`alertmanager.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.alertmanager.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.alertmanager.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.alertmanager-internal.rule=Host(`alertmanager.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.alertmanager-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.alertmanager-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.alertmanager-internal.priority=100"
+        - "traefik.http.services.alertmanager.loadbalancer.server.port=9093"
+        - "prometheus.scrape=true"
+        - "prometheus.port=9093"
+        - "prometheus.path=/metrics"
+        - "logging=promtail"
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:latest
+    volumes:
+      - uptime_kuma_data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - traefik
+      - monitoring
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.uptime-kuma.rule=Host(`uptime.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.uptime-kuma.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.uptime-kuma.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.uptime-kuma-internal.rule=Host(`uptime.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.uptime-kuma-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.uptime-kuma-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.uptime-kuma-internal.priority=100"
+        - "traefik.http.services.uptime-kuma.loadbalancer.server.port=3001"
+        - "logging=promtail"
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:latest
+    volumes:
+      - ./configs/blackbox-exporter/blackbox.yml:/etc/blackboxexporter/config.yml:ro
+    networks:
+      - monitoring
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "prometheus.scrape=true"
+        - "prometheus.port=9115"
+        - "prometheus.path=/metrics"
+        - "logging=promtail"
+
+  # =============================================================================
+  # PHASE 6: Security & Interface
+  # =============================================================================
+
+  vault:
+    image: hashicorp/vault:latest
+    environment:
+      - VAULT_ADDR=http://0.0.0.0:8200
+      - VAULT_API_ADDR=http://vault:8200
+    command: ["vault", "server", "-config=/vault/config/vault.hcl"]
+    volumes:
+      - ./configs/vault:/vault/config:ro
+      - vault_data:/vault/data
+      - vault_logs:/vault/logs
+    networks:
+      - security
+      - traefik
+      - monitoring
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.vault.rule=Host(`vault.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.vault.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.vault.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.vault-internal.rule=Host(`vault.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.vault-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.vault-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.vault-internal.priority=100"
+        - "traefik.http.services.vault.loadbalancer.server.port=8200"
+        - "traefik.docker.network=lab-core_traefik"
+        - "prometheus.scrape=true"
+        - "prometheus.port=8200"
+        - "prometheus.path=/v1/sys/metrics"
+        - "logging=promtail"
+
+  authelia:
+    image: authelia/authelia:latest
+    volumes:
+      - ./configs/authelia/configuration.yml:/config/configuration.yml:ro
+      - authelia_data:/data
+    networks:
+      - security
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.authelia.rule=Host(`auth.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.authelia.tls.certresolver=letsencrypt"
+        - "traefik.http.services.authelia.loadbalancer.server.port=9091"
+        - "logging=promtail"
+
+  dashy:
+    image: lissy93/dashy:latest
+    volumes:
+      - ./configs/dashy/conf.yml:/app/user-data/conf.yml:rw
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.dashy.rule=Host(`dash.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.dashy.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.dashy.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.dashy-internal.rule=Host(`dash.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.dashy-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.dashy-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.dashy-internal.priority=100"
+        - "traefik.http.services.dashy.loadbalancer.server.port=8080"
+        - "logging=promtail"
+
+  # =============================================================================
+  # PHASE 7: Notifications & Automation
+  # =============================================================================
+
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    command: serve
+    volumes:
+      - ./configs/ntfy/server.yml:/etc/ntfy/server.yml:ro
+      - ntfy_data:/var/cache/ntfy
+    networks:
+      - traefik
+      - monitoring
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.ntfy.rule=Host(`ntfy.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.ntfy.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.ntfy.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.ntfy-internal.rule=Host(`ntfy.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.ntfy-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.ntfy-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.ntfy-internal.priority=100"
+        - "traefik.http.services.ntfy.loadbalancer.server.port=80"
+        - "logging=promtail"
+
+  n8n:
+    image: n8nio/n8n:latest
+    environment:
+      - N8N_HOST=n8n.${CORE_SUBDOMAIN}.${DOMAIN}
+      - N8N_PROTOCOL=https
+      - N8N_PORT=5678
+      - WEBHOOK_URL=https://n8n.${CORE_SUBDOMAIN}.${DOMAIN}
+      - GENERIC_TIMEZONE=Europe/Paris
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=postgres
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=n8n
+      - DB_POSTGRESDB_USER=n8n
+      - DB_POSTGRESDB_PASSWORD=${N8N_DB_PASSWORD}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - app-network
+      - traefik
+    depends_on:
+      - postgres
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.n8n.rule=Host(`n8n.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.n8n.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.n8n.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.n8n-internal.rule=Host(`n8n.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.n8n-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.n8n-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.n8n-internal.priority=100"
+        - "traefik.http.services.n8n.loadbalancer.server.port=5678"
+        - "logging=promtail"
+
+  woodpecker-server:
+    image: woodpeckerci/woodpecker-server:v3
+    ports:
+      - 8000:8000
+    volumes:
+      - woodpecker_data:/var/lib/woodpecker/
+    environment:
+      - WOODPECKER_OPEN=true
+      - WOODPECKER_HOST=https://ci.${CORE_SUBDOMAIN}.${DOMAIN}
+      - WOODPECKER_GITHUB=true
+      - WOODPECKER_GITHUB_CLIENT=${GITHUB_CLIENT_ID}
+      - WOODPECKER_GITHUB_SECRET=${GITHUB_CLIENT_SECRET}
+      - WOODPECKER_AGENT_SECRET=${WOODPECKER_AGENT_SECRET}
+      - WOODPECKER_PLUGINS_PRIVILEGED=plugins/docker
+
+    networks:
+      - app-network
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.woodpecker.rule=Host(`ci.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.woodpecker.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.woodpecker.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.woodpecker-internal.rule=Host(`ci.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.woodpecker-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.woodpecker-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.woodpecker-internal.priority=100"
+        - "traefik.http.services.woodpecker.loadbalancer.server.port=8000"
+        - "logging=promtail"
+
+  woodpecker-agent:
+    image: woodpeckerci/woodpecker-agent:v3
+    command: agent
+    restart: always
+    depends_on:
+      - woodpecker-server
+    volumes:
+      - woodpecker_agent_config:/etc/woodpecker
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - WOODPECKER_SERVER=woodpecker-server:9000
+      - WOODPECKER_AGENT_SECRET=${WOODPECKER_AGENT_SECRET}
+      - WOODPECKER_PLUGINS_PRIVILEGED=plugins/docker
+
+    networks:
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+
+  # =============================================================================
+  # ADDITIONAL SERVICES
+  # =============================================================================
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_DB=core
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - N8N_DB_PASSWORD=${N8N_DB_PASSWORD}
+      - WOODPECKER_DB_PASSWORD=${WOODPECKER_DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./configs/postgres/init-n8n-db.sql:/docker-entrypoint-initdb.d/01-init-dbs.sql:ro
+      - ./configs/postgres/setup-users.sh:/docker-entrypoint-initdb.d/02-setup-users.sh:ro
+    networks:
+      - security
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "prometheus.scrape=true"
+        - "prometheus.port=5432"
+        - "prometheus.path=/metrics"
+        - "logging=promtail"
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    networks:
+      - security
+      - monitoring
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "prometheus.scrape=true"
+        - "prometheus.port=6379"
+        - "prometheus.path=/metrics"
+        - "logging=promtail"
+
+  # =============================================================================
+  # PHASE 7: Project Management - Huly Selfhost
+  # =============================================================================
+
+  huly-cockroach:
+    image: cockroachdb/cockroach:latest-v24.2
+    command: start-single-node --accept-sql-without-tls
+    environment:
+      - COCKROACH_DATABASE=${HULY_CR_DATABASE:-defaultdb}
+      - COCKROACH_USER=${HULY_CR_USERNAME:-selfhost}
+      - COCKROACH_PASSWORD=${HULY_CR_USER_PASSWORD}
+    volumes:
+      - huly_cr_data:/cockroach/cockroach-data
+      - huly_cr_certs:/cockroach/certs
+    networks:
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "logging=promtail"
+
+  huly-redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.6
+    hostname: huly-redpanda
+    command:
+      - redpanda
+      - start
+      - --kafka-addr 0.0.0.0:9092
+      - --advertise-kafka-addr huly-redpanda:9092
+      - --pandaproxy-addr 0.0.0.0:8082
+      - --advertise-pandaproxy-addr huly-redpanda:8082
+      - --schema-registry-addr 0.0.0.0:8081
+      - --rpc-addr 0.0.0.0:33145
+      - --advertise-rpc-addr huly-redpanda:33145
+      - --mode dev-container
+      - --smp 1
+      - --default-log-level=info
+    volumes:
+      - huly_redpanda_data:/var/lib/redpanda/data
+    environment:
+      - REDPANDA_SUPERUSER_USERNAME=${HULY_REDPANDA_ADMIN_USER:-superadmin}
+      - REDPANDA_SUPERUSER_PASSWORD=${HULY_REDPANDA_ADMIN_PWD}
+    networks:
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "logging=promtail"
+
+  huly-minio:
+    image: "minio/minio"
+    command: server /data --address ":9000" --console-address ":9001"
+    volumes:
+      - huly_minio_data:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      retries: 10
+    networks:
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "logging=promtail"
+
+  huly-elastic:
+    image: "elasticsearch:7.14.2"
+    command: |
+      /bin/sh -c "./bin/elasticsearch-plugin list | grep -q ingest-attachment || yes | ./bin/elasticsearch-plugin install --silent ingest-attachment;
+      /usr/local/bin/docker-entrypoint.sh eswrapper"
+    volumes:
+      - huly_elastic_data:/usr/share/elasticsearch/data
+    environment:
+      - ELASTICSEARCH_PORT_NUMBER=9200
+      - BITNAMI_DEBUG=true
+      - discovery.type=single-node
+      - ES_JAVA_OPTS=-Xms1024m -Xmx1024m
+      - http.cors.enabled=true
+      - http.cors.allow-origin=http://localhost:8082
+    healthcheck:
+      interval: 20s
+      retries: 10
+      test: curl -s http://localhost:9200/_cluster/health | grep -vq '"status":"red"'
+    networks:
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "logging=promtail"
+
+  huly-rekoni:
+    image: hardcoreeng/rekoni-service:${HULY_VERSION:-s0.7.252}
+    environment:
+      - SECRET=${HULY_SECRET}
+    deploy:
+      mode: replicated
+      replicas: 1
+      resources:
+        limits:
+          memory: 500M
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.huly-rekoni.rule=Host(`huly.${CORE_SUBDOMAIN}.${DOMAIN}`) && PathPrefix(`/_rekoni`)"
+        - "traefik.http.routers.huly-rekoni.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.huly-rekoni.middlewares=huly-rekoni-strip,secure-headers"
+        - "traefik.http.middlewares.huly-rekoni-strip.stripprefix.prefixes=/_rekoni"
+        - "traefik.http.services.huly-rekoni.loadbalancer.server.port=4004"
+        - "traefik.docker.network=lab-core_traefik"
+        - "logging=promtail"
+    networks:
+      - app-network
+      - traefik
+
+  huly-transactor:
+    image: hardcoreeng/transactor:${HULY_VERSION:-s0.7.252}
+    environment:
+      - SERVER_PORT=3333
+      - SERVER_SECRET=${HULY_SECRET}
+      - DB_URL=${HULY_CR_DB_URL}
+      - STORAGE_CONFIG=minio|minio?accessKey=minioadmin&secretKey=minioadmin
+      - FRONT_URL=https://huly.${CORE_SUBDOMAIN}.${DOMAIN}
+      - ACCOUNTS_URL=http://huly-account:3000
+      - FULLTEXT_URL=http://huly-fulltext:4700
+      - STATS_URL=http://huly-stats:4900
+      - LAST_NAME_FIRST=${HULY_LAST_NAME_FIRST:-true}
+      - QUEUE_CONFIG=huly-redpanda:9092
+    networks:
+      - app-network
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.huly-transactor.rule=Host(`huly.${CORE_SUBDOMAIN}.${DOMAIN}`) && PathPrefix(`/_transactor`)"
+        - "traefik.http.routers.huly-transactor.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.huly-transactor.middlewares=huly-transactor-strip,secure-headers"
+        - "traefik.http.middlewares.huly-transactor-strip.stripprefix.prefixes=/_transactor"
+        - "traefik.http.services.huly-transactor.loadbalancer.server.port=3333"
+        - "traefik.docker.network=lab-core_traefik"
+        - "logging=promtail"
+
+  huly-collaborator:
+    image: hardcoreeng/collaborator:${HULY_VERSION:-s0.7.252}
+    environment:
+      - COLLABORATOR_PORT=3078
+      - SECRET=${HULY_SECRET}
+      - ACCOUNTS_URL=http://huly-account:3000
+      - STATS_URL=http://huly-stats:4900
+      - STORAGE_CONFIG=minio|minio?accessKey=minioadmin&secretKey=minioadmin
+    networks:
+      - app-network
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.huly-collaborator.rule=Host(`huly.${CORE_SUBDOMAIN}.${DOMAIN}`) && PathPrefix(`/_collaborator`)"
+        - "traefik.http.routers.huly-collaborator.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.huly-collaborator.middlewares=huly-collaborator-strip,secure-headers"
+        - "traefik.http.middlewares.huly-collaborator-strip.stripprefix.prefixes=/_collaborator"
+        - "traefik.http.services.huly-collaborator.loadbalancer.server.port=3078"
+        - "traefik.docker.network=lab-core_traefik"
+        - "logging=promtail"
+
+  huly-account:
+    image: hardcoreeng/account:${HULY_VERSION:-s0.7.252}
+    environment:
+      - SERVER_PORT=3000
+      - SERVER_SECRET=${HULY_SECRET}
+      - DB_URL=${HULY_CR_DB_URL}
+      - TRANSACTOR_URL=ws://huly-transactor:3333;wss://huly.${CORE_SUBDOMAIN}.${DOMAIN}/_transactor
+      - STORAGE_CONFIG=minio|minio?accessKey=minioadmin&secretKey=minioadmin
+      - FRONT_URL=https://huly.${CORE_SUBDOMAIN}.${DOMAIN}
+      - STATS_URL=https://huly.${CORE_SUBDOMAIN}.${DOMAIN}/_stats
+      - MODEL_ENABLED=*
+      - ACCOUNTS_URL=https://huly.${CORE_SUBDOMAIN}.${DOMAIN}
+      - ACCOUNT_PORT=3000
+      - QUEUE_CONFIG=huly-redpanda:9092
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT}
+      - SMTP_FROM=${SMTP_FROM}
+      - SMTP_SECURE=${SMTP_SECURE}
+    networks:
+      - app-network
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.huly-account.rule=Host(`huly.${CORE_SUBDOMAIN}.${DOMAIN}`) && PathPrefix(`/_accounts`)"
+        - "traefik.http.routers.huly-account.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.huly-account.middlewares=huly-account-strip,secure-headers"
+        - "traefik.http.middlewares.huly-account-strip.stripprefix.prefixes=/_accounts"
+        - "traefik.http.services.huly-account.loadbalancer.server.port=3000"
+        - "traefik.docker.network=lab-core_traefik"
+        - "logging=promtail"
+
+  huly-workspace:
+    image: hardcoreeng/workspace:${HULY_VERSION:-s0.7.252}
+    environment:
+      - SERVER_SECRET=${HULY_SECRET}
+      - DB_URL=${HULY_CR_DB_URL}
+      - TRANSACTOR_URL=ws://huly-transactor:3333;wss://huly.${CORE_SUBDOMAIN}.${DOMAIN}/_transactor
+      - STORAGE_CONFIG=minio|minio?accessKey=minioadmin&secretKey=minioadmin
+      - MODEL_ENABLED=*
+      - ACCOUNTS_URL=http://huly-account:3000
+      - STATS_URL=http://huly-stats:4900
+      - QUEUE_CONFIG=huly-redpanda:9092
+      - ACCOUNTS_DB_URL=${HULY_CR_DB_URL}
+    networks:
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "logging=promtail"
+
+  huly-front:
+    image: hardcoreeng/front:${HULY_VERSION:-s0.7.252}
+    environment:
+      - SERVER_PORT=8080
+      - SERVER_SECRET=${HULY_SECRET}
+      - ACCOUNTS_URL=https://huly.${CORE_SUBDOMAIN}.${DOMAIN}/_accounts
+      - ACCOUNTS_URL_INTERNAL=http://huly-account:3000
+      - REKONI_URL=https://huly.${CORE_SUBDOMAIN}.${DOMAIN}/_rekoni
+      - STATS_URL=https://huly.${CORE_SUBDOMAIN}.${DOMAIN}/_stats
+      - UPLOAD_URL=/files
+      - ELASTIC_URL=http://huly-elastic:9200
+      - COLLABORATOR_URL=wss://huly.${CORE_SUBDOMAIN}.${DOMAIN}/_collaborator
+      - STORAGE_CONFIG=minio|minio?accessKey=minioadmin&secretKey=minioadmin
+      - TITLE=${HULY_TITLE:-Huly Self Host}
+      - DEFAULT_LANGUAGE=${HULY_DEFAULT_LANGUAGE:-en}
+      - LAST_NAME_FIRST=${HULY_LAST_NAME_FIRST:-true}
+      - DESKTOP_UPDATES_CHANNEL=${HULY_DESKTOP_CHANNEL:-0.7.242}
+      - GMAIL_URL=${GMAIL_URL}
+      - CALENDAR_URL=${CALENDAR_URL}
+      - TELEGRAM_URL=${TELEGRAM_URL}
+    networks:
+      - app-network
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.huly.rule=Host(`huly.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.huly.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.huly.middlewares=secure-headers"
+        - "traefik.http.services.huly.loadbalancer.server.port=8080"
+        - "traefik.docker.network=lab-core_traefik"
+        - "prometheus.scrape=true"
+        - "prometheus.port=8080"
+        - "prometheus.path=/metrics"
+        - "logging=promtail"
+
+  huly-fulltext:
+    image: hardcoreeng/fulltext:${HULY_VERSION:-s0.7.252}
+    environment:
+      - SERVER_SECRET=${HULY_SECRET}
+      - DB_URL=${HULY_CR_DB_URL}
+      - FULLTEXT_DB_URL=http://huly-elastic:9200
+      - ELASTIC_INDEX_NAME=huly_storage_index
+      - STORAGE_CONFIG=minio|minio?accessKey=minioadmin&secretKey=minioadmin
+      - REKONI_URL=http://huly-rekoni:4004
+      - ACCOUNTS_URL=http://huly-account:3000
+      - STATS_URL=http://huly-stats:4900
+      - QUEUE_CONFIG=huly-redpanda:9092
+    networks:
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "logging=promtail"
+
+  huly-stats:
+    image: hardcoreeng/stats:${HULY_VERSION:-s0.7.252}
+    environment:
+      - PORT=4900
+      - SERVER_SECRET=${HULY_SECRET}
+    networks:
+      - app-network
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.huly-stats.rule=Host(`huly.${CORE_SUBDOMAIN}.${DOMAIN}`) && PathPrefix(`/_stats`)"
+        - "traefik.http.routers.huly-stats.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.huly-stats.middlewares=huly-stats-strip,secure-headers"
+        - "traefik.http.middlewares.huly-stats-strip.stripprefix.prefixes=/_stats"
+        - "traefik.http.services.huly-stats.loadbalancer.server.port=4900"
+        - "traefik.docker.network=lab-core_traefik"
+        - "logging=promtail"
+
+  # =============================================================================
+  # SMTP Service (MailHog)
+  # =============================================================================
+  mailhog:
+    image: mailhog/mailhog
+    environment:
+      - MH_STORAGE=maildir
+      - MH_MAILDIR_PATH=/maildir
+    volumes:
+      - mailhog_data:/maildir
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8025"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - app-network
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.mailhog.rule=Host(`mail.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.mailhog.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.mailhog.middlewares=traefik-auth,secure-headers"
+        - "traefik.http.routers.mailhog-internal.rule=Host(`mail.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.mailhog-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.mailhog-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.mailhog-internal.priority=100"
+        - "traefik.http.services.mailhog.loadbalancer.server.port=8025"
+        - "traefik.docker.network=lab-core_traefik"
+        - "logging=promtail"
+
+

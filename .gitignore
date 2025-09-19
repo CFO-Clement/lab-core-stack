@@ -1,0 +1,30 @@
+.claude/
+.env
+CREDENTIALS.md
+
+# Administrative files with sensitive data
+.admin_password
+.protected_services
+
+# Data directories (persistent volumes)
+data/
+logs/
+backups/
+configs-backup/
+
+# Certificates
+*.pem
+*.key
+*.crt
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.log

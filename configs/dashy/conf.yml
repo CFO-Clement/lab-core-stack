@@ -1,0 +1,192 @@
+pageInfo:
+  title: Lab-Core Dashboard
+  description: Infrastructure Management Dashboard
+  navLinks:
+    - title: GitHub
+      path: https://github.com/CFO-Clement
+
+appConfig:
+  theme: colorful
+  layout: auto
+  iconSize: medium
+  language: en
+  hideComponents:
+    - hideSettings
+
+sections:
+  - name: Monitoring & Observability
+    icon: fas fa-chart-line
+    items:
+      - title: Grafana
+        description: Metrics visualization and dashboards
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/grafana.png
+        url: https://grafana.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+      - title: Prometheus
+        description: Metrics collection and storage
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/prometheus.png
+        url: https://prometheus.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+      - title: AlertManager
+        description: Alert routing and management
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/alertmanager.png
+        url: https://alertmanager.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+      - title: Uptime Kuma
+        description: Service availability monitoring
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/uptime-kuma.png
+        url: https://uptime.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+
+  - name: Infrastructure Management
+    icon: fas fa-server
+    items:
+      - title: Traefik
+        description: Reverse proxy and SSL management
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/traefik.png
+        url: https://traefik.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+      - title: Portainer
+        description: Docker Swarm management
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/portainer.png
+        url: https://portainer.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+      - title: Docker Registry UI
+        description: Private Docker registry web interface
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/docker.png
+        url: https://registry-ui.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+      - title: Docker Registry API
+        description: Private Docker registry API endpoint
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/docker.png
+        url: https://registry.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+
+  - name: Security & Authentication
+    icon: fas fa-shield-alt
+    items:
+      - title: Authelia
+        description: Single Sign-On and access control
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/authelia.png
+        url: https://auth.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+      - title: HashiCorp Vault
+        description: Secrets management
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/vault.png
+        url: https://vault.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+
+  - name: Development & Automation
+    icon: fas fa-code
+    items:
+      - title: Woodpecker CI
+        description: Lightweight CI/CD with GitHub integration
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/woodpecker-ci.png
+        url: https://ci.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+      - title: n8n
+        description: Workflow automation
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/n8n.png
+        url: https://n8n.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+      - title: Huly
+        description: Project management and issue tracking
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/huly.png
+        url: https://huly.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+
+  - name: Utilities & Tools
+    icon: fas fa-tools
+    items:
+      - title: IT-Tools
+        description: Collection of utility tools
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/it-tools.png
+        url: https://tools.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+      - title: Ntfy
+        description: Push notification service
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/ntfy.png
+        url: https://ntfy.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+      - title: MailHog
+        description: SMTP testing and email preview
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/mailhog.png
+        url: https://mail.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
+        statusCheckHeaders:
+          Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+
+  - name: System Monitoring
+    icon: fas fa-tachometer-alt
+    widgets:
+      - type: system-info
+      - type: uptime-kuma
+        useProxy: true
+        options:
+          apiKey: "uk3_o-ySBCD74QOAsQEOHOUUvt9qtRoOLunxzN5-7-wI"
+          url: https://uptime.core.labmachine.ovh
+      - type: clock
+        options:
+          timeZone: Europe/Paris
+          format: en-GB
+          hideDate: false
+          hideSeconds: false
+      - type: public-ip
+        options:
+          provider: ipapi.co
+      - type: github-profile-stats
+        options:
+          username: CFO-Clement
+
+  - name: Information & Entertainment
+    icon: fas fa-info-circle
+    widgets:
+      - type: joke
+        options:
+          safeMode: true
+          language: en
+          category: programming
+      - type: xkcd-comics
+      - type: apod
+      - type: github-trending-repos
+        options:
+          limit: 8
+          since: daily

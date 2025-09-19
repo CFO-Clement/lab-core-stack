@@ -1,0 +1,22 @@
+base-url: "https://ntfy.core.labmachine.ovh"
+listen-http: ":80"
+cache-file: "/var/cache/ntfy/cache.db"
+cache-duration: "12h"
+auth-file: "/var/cache/ntfy/auth.db"
+auth-default-access: "read-write"
+behind-proxy: true
+enable-signup: false
+enable-login: true
+enable-reservations: true
+
+# SMTP disabled - using webhook notifications only
+
+# Web app
+web-root: "app"
+
+# Logging
+log-level: info
+log-format: text
+
+# Metrics
+enable-metrics: true

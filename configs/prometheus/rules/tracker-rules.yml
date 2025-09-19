@@ -1,0 +1,246 @@
+groups:
+  - name: tracker.rules
+    rules:
+      # =============================================================================
+      # APPLICATION HEALTH ALERTS
+      # =============================================================================
+
+      - alert: TrackerBackendDown
+        expr: up{job="tracker-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: tracker-backend
+        annotations:
+          summary: "Tracker Backend is down"
+          description: "Tracker backend service has been down for more than 1 minute"
+
+      - alert: TrackerFrontendDown
+        expr: up{job="tracker-frontend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: tracker-frontend
+        annotations:
+          summary: "Tracker Frontend is down"
+          description: "Tracker frontend service has been down for more than 1 minute"
+
+      # =============================================================================
+      # DATABASE ALERTS
+      # =============================================================================
+
+      - alert: TrackerMySQLDown
+        expr: up{job="mysql-exporter"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: tracker-mysql
+        annotations:
+          summary: "Tracker MySQL database is down"
+          description: "MySQL database for tracker has been down for more than 2 minutes"
+
+      - alert: TrackerMySQLHighConnections
+        expr: mysql_global_status_threads_connected{job="mysql-exporter"} > 150
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-mysql
+        annotations:
+          summary: "High MySQL connections for Tracker"
+          description: "MySQL has {{ $value }} active connections, which is approaching the limit"
+
+      - alert: TrackerMySQLSlowQueries
+        expr: rate(mysql_global_status_slow_queries{job="mysql-exporter"}[5m]) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          service: tracker-mysql
+        annotations:
+          summary: "High rate of slow queries in Tracker MySQL"
+          description: "MySQL is experiencing {{ $value }} slow queries per second"
+
+      # =============================================================================
+      # REDIS ALERTS
+      # =============================================================================
+
+      - alert: TrackerRedisDown
+        expr: up{job="redis-exporter"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: tracker-redis
+        annotations:
+          summary: "Tracker Redis is down"
+          description: "Redis cache for tracker has been down for more than 2 minutes"
+
+      - alert: TrackerRedisHighMemoryUsage
+        expr: redis_memory_used_bytes{job="redis-exporter"} / redis_memory_max_bytes{job="redis-exporter"} > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-redis
+        annotations:
+          summary: "High Redis memory usage for Tracker"
+          description: "Redis memory usage is at {{ $value | humanizePercentage }}"
+
+      - alert: TrackerRedisConnectionsHigh
+        expr: redis_connected_clients{job="redis-exporter"} > 100
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-redis
+        annotations:
+          summary: "High Redis connections for Tracker"
+          description: "Redis has {{ $value }} connected clients"
+
+      # =============================================================================
+      # MINIO/STORAGE ALERTS
+      # =============================================================================
+
+      - alert: TrackerMinIODown
+        expr: up{job="tracker-minio"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: tracker-minio
+        annotations:
+          summary: "Tracker MinIO is down"
+          description: "MinIO object storage for tracker has been down for more than 2 minutes"
+
+      - alert: TrackerMinIOHighDiskUsage
+        expr: (minio_disk_storage_used_bytes{job="tracker-minio"} / minio_disk_storage_total_bytes{job="tracker-minio"}) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-minio
+        annotations:
+          summary: "High disk usage in Tracker MinIO"
+          description: "MinIO disk usage is at {{ $value | humanizePercentage }}"
+
+      - alert: TrackerMinIOHighErrorRate
+        expr: rate(minio_s3_requests_errors_total{job="tracker-minio"}[5m]) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-minio
+        annotations:
+          summary: "High error rate in Tracker MinIO"
+          description: "MinIO is experiencing {{ $value }} errors per second"
+
+      # =============================================================================
+      # APPLICATION PERFORMANCE ALERTS
+      # =============================================================================
+
+      - alert: TrackerHighResponseTime
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job="tracker-backend"}[5m])) > 2
+        for: 10m
+        labels:
+          severity: warning
+          service: tracker-backend
+        annotations:
+          summary: "High response time in Tracker Backend"
+          description: "95th percentile response time is {{ $value }}s"
+
+      - alert: TrackerHighErrorRate
+        expr: rate(http_requests_total{job="tracker-backend",status=~"5.."}[5m]) / rate(http_requests_total{job="tracker-backend"}[5m]) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-backend
+        annotations:
+          summary: "High error rate in Tracker Backend"
+          description: "Error rate is {{ $value | humanizePercentage }}"
+
+      - alert: TrackerHighMemoryUsage
+        expr: container_memory_usage_bytes{name=~"tracker-stack_tracker-backend.*"} / container_spec_memory_limit_bytes{name=~"tracker-stack_tracker-backend.*"} > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-backend
+        annotations:
+          summary: "High memory usage in Tracker Backend"
+          description: "Memory usage is at {{ $value | humanizePercentage }}"
+
+      - alert: TrackerHighCPUUsage
+        expr: rate(container_cpu_usage_seconds_total{name=~"tracker-stack_tracker-backend.*"}[5m]) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+          service: tracker-backend
+        annotations:
+          summary: "High CPU usage in Tracker Backend"
+          description: "CPU usage is at {{ $value | humanizePercentage }}"
+
+      # =============================================================================
+      # FILE UPLOAD ALERTS
+      # =============================================================================
+
+      - alert: TrackerHighFileUploadFailureRate
+        expr: rate(tracker_file_uploads_failed_total[5m]) / rate(tracker_file_uploads_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-backend
+        annotations:
+          summary: "High file upload failure rate in Tracker"
+          description: "File upload failure rate is {{ $value | humanizePercentage }}"
+
+      - alert: TrackerLargeFileUploadQueue
+        expr: tracker_file_upload_queue_size > 100
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-backend
+        annotations:
+          summary: "Large file upload queue in Tracker"
+          description: "File upload queue size is {{ $value }}"
+
+      # =============================================================================
+      # BUSINESS LOGIC ALERTS
+      # =============================================================================
+
+      - alert: TrackerHighUserRegistrationFailure
+        expr: rate(tracker_user_registrations_failed_total[5m]) / rate(tracker_user_registrations_total[5m]) > 0.2
+        for: 10m
+        labels:
+          severity: warning
+          service: tracker-backend
+        annotations:
+          summary: "High user registration failure rate"
+          description: "User registration failure rate is {{ $value | humanizePercentage }}"
+
+      - alert: TrackerDatabaseConnectionPoolExhausted
+        expr: tracker_db_connections_active / tracker_db_connections_max > 0.9
+        for: 5m
+        labels:
+          severity: critical
+          service: tracker-backend
+        annotations:
+          summary: "Database connection pool nearly exhausted"
+          description: "Database connection pool usage is at {{ $value | humanizePercentage }}"
+
+      # =============================================================================
+      # SECURITY ALERTS
+      # =============================================================================
+
+      - alert: TrackerHighFailedLogins
+        expr: rate(tracker_auth_failed_logins_total[5m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-backend
+          security: authentication
+        annotations:
+          summary: "High rate of failed logins in Tracker"
+          description: "There are {{ $value }} failed login attempts per second"
+
+      - alert: TrackerSuspiciousFileUploads
+        expr: rate(tracker_file_uploads_rejected_total[5m]) > 2
+        for: 5m
+        labels:
+          severity: warning
+          service: tracker-backend
+          security: file-upload
+        annotations:
+          summary: "High rate of rejected file uploads"
+          description: "There are {{ $value }} rejected file uploads per second"
