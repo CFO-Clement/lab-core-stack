@@ -122,6 +122,8 @@ scrape_configs:
         - https://n8n.core.labmachine.ovh
         - https://ci.core.labmachine.ovh
         - https://huly.core.labmachine.ovh
+        - https://share.core.labmachine.ovh
+        - https://mail.core.labmachine.ovh
         - https://tracker.tracker.labmachine.ovh
         - https://tracker-api.tracker.labmachine.ovh
         - https://tracker-minio.tracker.labmachine.ovh

@@ -137,6 +137,12 @@ sections:
         statusCheck: true
         statusCheckHeaders:
           Authorization: "Basic YWRtaW46Y29yZV9hZG1pbl9wYXNzd29yZF8zMQ=="
+      - title: Pingvin Share
+        description: File sharing with expiration and password protection
+        icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/pingvin-share.png
+        url: https://share.core.labmachine.ovh
+        target: newtab
+        statusCheck: true
       - title: Ntfy
         description: Push notification service
         icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/ntfy.png

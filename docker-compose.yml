@@ -37,6 +37,7 @@ volumes:
   huly_cr_certs:
   huly_redpanda_data:
   mailhog_data:
+  pingvin_share_data:
 
 services:
   # =============================================================================
@@ -609,6 +610,8 @@ services:
       - WOODPECKER_GITHUB_SECRET=${GITHUB_CLIENT_SECRET}
       - WOODPECKER_AGENT_SECRET=${WOODPECKER_AGENT_SECRET}
       - WOODPECKER_PLUGINS_PRIVILEGED=plugins/docker
+      - WOODPECKER_ESCALATE=plugins/docker,woodpeckerci/plugin-docker-buildx,plugins/privileged
+      - WOODPECKER_ADMIN=CFO-Clement
 
     networks:
       - app-network
@@ -1027,6 +1030,35 @@ services:
         - "traefik.http.routers.mailhog-internal.middlewares=internal-only,secure-headers"
         - "traefik.http.routers.mailhog-internal.priority=100"
         - "traefik.http.services.mailhog.loadbalancer.server.port=8025"
+        - "traefik.docker.network=lab-core_traefik"
+        - "logging=promtail"
+
+  # =============================================================================
+  # File Sharing Service (Pingvin Share)
+  # =============================================================================
+  pingvin-share:
+    image: stonith404/pingvin-share:latest
+    environment:
+      - PUID=1000
+      - PGID=1000
+    volumes:
+      - pingvin_share_data:/opt/app/backend/data
+    networks:
+      - traefik
+      - app-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.pingvin-share.rule=Host(`share.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.pingvin-share.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.pingvin-share.middlewares=secure-headers"
+        - "traefik.http.routers.pingvin-share-internal.rule=Host(`share.${CORE_SUBDOMAIN}.${DOMAIN}`)"
+        - "traefik.http.routers.pingvin-share-internal.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.pingvin-share-internal.middlewares=internal-only,secure-headers"
+        - "traefik.http.routers.pingvin-share-internal.priority=100"
+        - "traefik.http.services.pingvin-share.loadbalancer.server.port=3000"
         - "traefik.docker.network=lab-core_traefik"
         - "logging=promtail"
 
